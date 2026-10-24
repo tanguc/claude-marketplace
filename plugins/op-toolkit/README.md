@@ -113,8 +113,18 @@ bao-kv.py rm   myapp/old --destroy-all              # permanently destroy all ve
 Unlike `enrich-secret.py` (which refuses to touch credential fields), `bao-kv put` is the **full CRUD
 tool** — it can write any field, including secret values. Every write **verifies by read-back** and
 exits non-zero on any mismatch. `put` defaults to a merge; `--replace` writes exactly the given set.
-Value sources for `put`: `k=v` literal, `k=@file`, or `k=-` (one field from STDIN — the way to store a
-PEM/multiline value without a shell mangling its newlines).
+Value sources for `put`: `k=v` literal, `k=@file`, or `k=-` (one field from stdin, for multiline values).
+Use `@file` or `-` for sensitive values: literal `k=v` arguments remain visible in the caller's argv.
+Both KV helpers send authentication headers and JSON bodies to curl through configuration stdin,
+not subprocess arguments. This includes AppRole login credentials and merged secret fields.
+
+Run the transport regression tests without accessing a secret store:
+
+```bash
+python3 -I -B plugins/op-toolkit/tests/test_bao_curl.py
+```
+
+The tests use synthetic values, mocked subprocess calls and a temporary loopback HTTP server.
 
 ## Reference format
 

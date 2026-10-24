@@ -57,11 +57,15 @@ def curl(method, path, token=None, body=None):
     cmd = ["curl", "-s", "-4", "--max-time", "25", "-X", method, f"{ADDR}/v1/{path}"]
     if SKIP_VERIFY:
         cmd.insert(1, "-k")
+    config = []
     if token:
-        cmd += ["-H", f"X-Vault-Token: {token}"]
+        config.append('header = ' + json.dumps(f'X-Vault-Token: {token}'))
     if body is not None:
-        cmd += ["-H", "Content-Type: application/json", "-d", json.dumps(body)]
-    out = subprocess.run(cmd, capture_output=True, text=True, timeout=30).stdout
+        config.append('header = "Content-Type: application/json"')
+        config.append('data = ' + json.dumps(json.dumps(body)))
+    cmd += ["--config", "-"]
+    out = subprocess.run(cmd, input='\n'.join(config) + '\n',
+                         capture_output=True, text=True, timeout=30).stdout
     return json.loads(out) if out.strip() else {}
 
 
