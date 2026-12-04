@@ -82,7 +82,9 @@ enrich-secret.py myapp/db '{"kind":"database-credential","description":"prod Pos
 - refuses any field name that looks secret-ish (`password`/`token`/`credential`/`key`/…) — it can
   *never* add or overwrite a credential;
 - only writes whitelisted descriptive keys (`kind`, `description`, `location`, `consumer`, `purpose`,
-  `category`, `owner`, `environment`, `criticality`, `notes_extra`);
+  `category`, `owner`, `environment`, `criticality`, `notes_extra`, `url`, `hostname`). `url` must
+  be `scheme://host[:port][/path]` with no credentials, query or fragment, and `hostname` a bare
+  DNS name or IP with an optional port, since a mirror shows both in clear text;
 - merges (never drops an existing field) and **verifies by read-back** — any mismatch aborts
   non-zero and leaves the secret untouched.
 

@@ -3,7 +3,7 @@
 
 Why: a mirror that copies KV data FIELDS to another store (e.g. 1Password) only surfaces DATA, not
 KV custom_metadata. So descriptive metadata that must be visible in the mirror has to be a data
-field. This tool adds descriptive fields (kind, description, ...) WITHOUT ever touching the actual
+field. This tool adds descriptive fields (kind, description, url, hostname, ...) WITHOUT ever touching the actual
 secret values.
 
 Usage:
@@ -43,7 +43,13 @@ SKIP_VERIFY = os.environ.get("BAO_SKIP_VERIFY", "") not in ("", "0", "false")
 SECRETISH = re.compile(r"(password|passphrase|token|secret|credential|private_key|api_key|"
                        r"^key$|szaeskey|unseal|root_token)", re.I)
 ALLOWED = {"kind", "description", "location", "consumer", "purpose", "service", "category",
-           "owner", "environment", "criticality", "notes_extra"}
+           "owner", "environment", "criticality", "notes_extra", "url", "hostname"}
+
+# `url` and `hostname` say where the secret is used. Both are shown in clear text by a mirror, so
+# they must never carry credentials: no userinfo, query string or fragment in a url, and a
+# hostname is a bare DNS name or IP with an optional port.
+URL_RE = re.compile(r"^[a-z][a-z0-9+.-]*://[A-Za-z0-9.\-\[\]:]+(/[A-Za-z0-9._~/%-]*)?$")
+HOSTNAME_RE = re.compile(r"^[A-Za-z0-9.\-]+(:\d{1,5})?$")
 
 
 def curl(method, path, token=None, body=None):
@@ -91,6 +97,10 @@ def main():
             die(f"refusing to write secret-ish field '{k}'", 3)
         if not isinstance(new[k], str) or not new[k].strip():
             die(f"field '{k}' must be a non-empty string", 3)
+        if k == "url" and not URL_RE.match(new[k]):
+            die("url must be scheme://host[:port][/path], without credentials, query or fragment", 3)
+        if k == "hostname" and not HOSTNAME_RE.match(new[k]):
+            die("hostname must be a bare DNS name or IP, optionally with :port", 3)
 
     try:
         ident = json.loads(subprocess.run(["age", "-d", "-i", AGEKEY, APPROLE],
