@@ -290,9 +290,11 @@ if [ "$DRY_RUN" = true ]; then
 fi
 
 # ---- execute ----
-op_auth_gate || exit $?
+op_auth_gate "$VAULT"
 echo "creating item '$TITLE' in vault '$VAULT'..." >&2
-result=$(op_run "${CMD[@]:1}" --format=json 2>&1) || {
+runner=op_run
+[ "$has_files" = false ] || runner=op_run_transfer
+result=$($runner "${CMD[@]:1}" --format=json 2>&1) || {
   [ "$?" -ne 124 ] || exit 124
   echo "error: op item create failed:" >&2
   echo "$result" >&2

@@ -183,9 +183,11 @@ if [ "$DRY_RUN" = true ]; then
 fi
 
 # ---- execute ---- (CMD already starts with: op item edit ITEM --vault VAULT ...)
-op_auth_gate || exit $?
+op_auth_gate "$VAULT"
 echo "editing item '$ITEM' in vault '$VAULT'..." >&2
-result=$(op_run "${CMD[@]:1}" --format=json 2>&1) || {
+runner=op_run
+[ ${#FILE_ARGS[@]} -eq 0 ] || runner=op_run_transfer
+result=$($runner "${CMD[@]:1}" --format=json 2>&1) || {
   [ "$?" -ne 124 ] || exit 124
   echo "error: op item edit failed:" >&2
   echo "$result" >&2

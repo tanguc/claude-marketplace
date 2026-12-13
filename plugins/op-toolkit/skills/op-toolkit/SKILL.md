@@ -161,7 +161,7 @@ op-item-rm.sh "Item Title" --vault Private --dry-run
 
 ## Timeouts
 
-If the 1Password prompt is not approved within `OP_TOOLKIT_AUTH_TIMEOUT` seconds (default 25), the script exits `124` with `1Password prompt not approved within 25s`. Ask the owner to approve the prompt and retry; do not loop. Once authorized, each `op` call is capped by `OP_TOOLKIT_OP_TIMEOUT` (default 120). `0` disables a limit.
+If the 1Password prompt is not approved within `OP_TOOLKIT_AUTH_TIMEOUT` seconds (default 25), the script exits `124` with `1Password prompt not approved within 25s`. Ask the owner to approve the prompt and retry; do not loop. Once authorized, each `op` call is capped by `OP_TOOLKIT_OP_TIMEOUT` (default 25; `OP_TOOLKIT_TRANSFER_TIMEOUT`, default 120, for attachments). The first timeout ends the script with `124`. `0` disables a limit.
 
 ## Common gotchas
 

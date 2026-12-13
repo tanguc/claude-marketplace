@@ -1,17 +1,24 @@
 #!/bin/bash
 # op-lib.sh -- sourced by every script that calls `op`
 #
-# op_auth_gate   cheap auth check under a short deadline. when the 1Password
-#                prompt is never approved, fail fast instead of hanging
-# op_run ARGS    run `op ARGS` after the gate, under a longer deadline.
-#                stdin, stdout, stderr and the exit code of op pass through
+# op_auth_gate [VAULT]  cheap check under a short deadline: lists the vault
+#                       when the script knows it (the call that really hangs),
+#                       else op account get
+# op_run ARGS           run `op ARGS` after the gate, stdin from /dev/null
+# op_run_stdin ARGS     same, but keep our stdin (the `item list | item get -` pipe)
+# op_run_transfer ARGS  same as op_run with the longer file transfer deadline
 #
-# both return 124 on a deadline and say why on the original stderr.
-# no message ever carries op arguments or output, only the subcommand name
+# op reads piped stdin for item get, list and edit, and the Claude Code Bash
+# tool hands out a pipe that never closes: without /dev/null op waits forever.
+#
+# a deadline returns 124, says why on the original stderr and, when called
+# from the script's own shell, exits the script. no message carries op
+# arguments or output, only the subcommand name
 #
 # env:
-#   OP_TOOLKIT_AUTH_TIMEOUT  seconds to wait for approval (default 25, 0 = off)
-#   OP_TOOLKIT_OP_TIMEOUT    seconds for the real operation (default 120, 0 = off)
+#   OP_TOOLKIT_AUTH_TIMEOUT      seconds for the auth check (default 25, 0 = off)
+#   OP_TOOLKIT_OP_TIMEOUT        seconds per op call (default 25, 0 = off)
+#   OP_TOOLKIT_TRANSFER_TIMEOUT  seconds for attachment up/downloads (default 120, 0 = off)
 
 OP_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 
@@ -47,26 +54,42 @@ op_auth_gate() {
   [ -z "${OP_TOOLKIT_AUTH_OK:-}" ] || return 0
   local secs rc=0
   secs=$(_op_secs OP_TOOLKIT_AUTH_TIMEOUT 25)
-  _op_timed "$secs" op account get --format=json >/dev/null 2>&1 </dev/null || rc=$?
+  if [ -n "${1:-}" ]; then
+    _op_timed "$secs" op item list --vault "$1" --format=json >/dev/null 2>&1 </dev/null || rc=$?
+  else
+    _op_timed "$secs" op account get --format=json >/dev/null 2>&1 </dev/null || rc=$?
+  fi
   case "$rc" in
     0) export OP_TOOLKIT_AUTH_OK=1 ;;
     124)
       _op_say "1Password prompt not approved within ${secs}s (OP_TOOLKIT_AUTH_TIMEOUT sets the wait)"
-      return 124
+      exit 124
       ;;
     # fast failure is not a hang: the real call reports its own error
   esac
   return 0
 }
 
-op_run() {
-  local secs rc=0 what="op $1"
-  op_auth_gate || return $?
+# _op_call KEEP_STDIN VAR DEFAULT ARGS...
+_op_call() {
+  local keep="$1" var="$2" def="$3" secs rc=0 what
+  shift 3
+  what="op $1"
   case "${2:-}" in *[!a-z]*|'') ;; *) what="op $1 $2" ;; esac
-  secs=$(_op_secs OP_TOOLKIT_OP_TIMEOUT 120)
-  _op_timed "$secs" op "$@" || rc=$?
+  op_auth_gate
+  secs=$(_op_secs "$var" "$def")
+  if [ "$keep" = 1 ]; then
+    _op_timed "$secs" op "$@" || rc=$?
+  else
+    _op_timed "$secs" op "$@" </dev/null || rc=$?
+  fi
   if [ "$rc" -eq 124 ]; then
-    _op_say "$what did not finish within ${secs}s (OP_TOOLKIT_OP_TIMEOUT sets the limit)"
+    _op_say "$what did not finish within ${secs}s ($var sets the limit)"
+    exit 124
   fi
   return "$rc"
 }
+
+op_run()          { _op_call 0 OP_TOOLKIT_OP_TIMEOUT 25 "$@"; }
+op_run_stdin()    { _op_call 1 OP_TOOLKIT_OP_TIMEOUT 25 "$@"; }
+op_run_transfer() { _op_call 0 OP_TOOLKIT_TRANSFER_TIMEOUT 120 "$@"; }

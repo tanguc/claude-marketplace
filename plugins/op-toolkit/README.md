@@ -260,15 +260,22 @@ Cleared on reboot. Override with `OP_TOOLKIT_CACHE_DIR`.
 | `OP_TOOLKIT_VAULTS` | (unset) | default vault list for `op-bulk-load.sh` with no args |
 | `OP_TOOLKIT_REFRESH_DEBOUNCE` | `30` | seconds before a cache miss triggers auto-refresh |
 | `OP_TOOLKIT_AUTH_TIMEOUT` | `25` | seconds to wait for the 1Password prompt before giving up (`0` = no limit) |
-| `OP_TOOLKIT_OP_TIMEOUT` | `120` | seconds for each `op` call once authorized (`0` = no limit) |
+| `OP_TOOLKIT_OP_TIMEOUT` | `25` | seconds for each `op` call once authorized (`0` = no limit). A big vault may need more |
+| `OP_TOOLKIT_TRANSFER_TIMEOUT` | `120` | seconds for attachment uploads and downloads (`0` = no limit) |
 
 ## Timeouts
 
 When the 1Password approval (Touch ID or desktop app) never shows up, `op` waits for minutes.
-Every script that calls `op` now runs a cheap `op account get` first under
-`OP_TOOLKIT_AUTH_TIMEOUT`. If it does not return in time, the script kills it and exits `124`
-with `op-toolkit: 1Password prompt not approved within 25s`. The real call then runs under
-`OP_TOOLKIT_OP_TIMEOUT` (long enough for file uploads) and exits `124` the same way.
+Every script that calls `op` first checks access under `OP_TOOLKIT_AUTH_TIMEOUT`: a cheap
+`op item list --vault <target vault>` when the script knows the vault, else `op account get`.
+If it does not return in time, the script kills it and exits `124` with
+`op-toolkit: 1Password prompt not approved within 25s`. Each real call then runs under
+`OP_TOOLKIT_OP_TIMEOUT` (`OP_TOOLKIT_TRANSFER_TIMEOUT` for attachments). The first timeout
+ends the whole script with `124`, no further `op` calls.
+
+`op` reads piped stdin for `item get`, `item list` and `item edit`, and the Claude Code Bash tool
+gives it a pipe that never closes, so it waits forever after the prompt was approved. Every call
+runs with stdin from `/dev/null`, except the `item get -` end of the vault pipe.
 
 The deadline is a small perl wrapper (`bin/op-timeout.pl`), so no GNU `timeout` is needed.
 stdin, stdout, stderr and op's exit code pass through, and child processes are stopped with it.

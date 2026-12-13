@@ -50,7 +50,7 @@ fi
 command -v op >/dev/null || { echo "op CLI not found in PATH" >&2; exit 1; }
 command -v jq >/dev/null || { echo "jq not found in PATH" >&2; exit 1; }
 
-op_auth_gate || exit $?
+op_auth_gate "${VAULTS[0]}"
 
 for vault in "${VAULTS[@]}"; do
   safe=$(printf '%s' "$vault" | tr -c '[:alnum:]._-' '_')
@@ -60,7 +60,7 @@ for vault in "${VAULTS[@]}"; do
 
   st=(0)
   op_run item list --vault "$vault" --format=json 2>/dev/null \
-     | op_run item get - --format=json 2>/dev/null \
+     | op_run_stdin item get - --format=json 2>/dev/null \
      | jq -s '.' > "$tmp" || st=("${PIPESTATUS[@]}")
   failed=0
   for code in "${st[@]}"; do

@@ -19,7 +19,7 @@ echo ""
 
 # fetch vault list — may trigger biometric prompt
 echo "fetching vault list..." >&2
-op_auth_gate || exit $?
+op_auth_gate
 rc=0
 vault_json=$(op_run vault list --format=json 2>&1) || rc=$?
 [ "$rc" -ne 124 ] || exit 124

@@ -164,9 +164,9 @@ download_file() {
   trap 'exit 130' INT
   trap 'exit 143' TERM
   (set -C; : > "$stage/content") || fail 'cannot create private staging file'
-  op_auth_gate || exit $?
+  op_auth_gate "$VAULT"
   rc=0
-  op_run read "op://$ids" --out-file "$stage/content" --file-mode 0600 --force >/dev/null 2>&1 || rc=$?
+  op_run_transfer read "op://$ids" --out-file "$stage/content" --file-mode 0600 --force >/dev/null 2>&1 || rc=$?
   # a deadline was already explained by op_run
   [ "$rc" -ne 124 ] || exit 124
   [ "$rc" -eq 0 ] || fail 'attachment read failed'

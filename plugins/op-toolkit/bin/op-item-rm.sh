@@ -58,7 +58,7 @@ if [ "$DRY_RUN" = true ]; then
 fi
 
 mode=$([ "$HARD" = true ] && echo "permanently deleting" || echo "archiving")
-op_auth_gate || exit $?
+op_auth_gate "$VAULT"
 echo "$mode item '$ITEM' in vault '$VAULT'..." >&2
 rc=0
 op_run "${CMD[@]:1}" 2>&1 || rc=$?
