@@ -159,6 +159,10 @@ op-item-rm.sh "Item Title" --vault Private --dry-run
 
 `/tmp/.op-toolkit-$(id -u)/` (dir 700, files 600). Cleared on reboot. Plaintext JSON. Override with `OP_TOOLKIT_CACHE_DIR`.
 
+## Timeouts
+
+If the 1Password prompt is not approved within `OP_TOOLKIT_AUTH_TIMEOUT` seconds (default 25), the script exits `124` with `1Password prompt not approved within 25s`. Ask the owner to approve the prompt and retry; do not loop. Once authorized, each `op` call is capped by `OP_TOOLKIT_OP_TIMEOUT` (default 120). `0` disables a limit.
+
 ## Common gotchas
 
 - `title` must be 10+ characters — shorter values fail validation
@@ -178,4 +182,5 @@ op-item-rm.sh "Item Title" --vault Private --dry-run
 - `jq`
 - `yq` (for `op-item-new.sh` only)
 - Bash 3.2+ (scripts are compatible with the default macOS bash)
+- `perl` (ships with macOS; runs the deadline wrapper)
 - Native `link` (macOS or GNU coreutils, for `--file-output` only)

@@ -24,6 +24,8 @@
 #   OP_TOOLKIT_ALIAS_FILE       override alias file path
 #   OP_TOOLKIT_REFRESH_DEBOUNCE seconds before a missed lookup is allowed to refresh
 #                               (default: 30)
+#   OP_TOOLKIT_AUTH_TIMEOUT     seconds to wait for the 1Password prompt (default: 25, 0 = no limit)
+#   OP_TOOLKIT_OP_TIMEOUT       seconds for each op call once authorized (default: 120, 0 = no limit)
 #   OP_TOOLKIT_PREWARM_ALL      on cold cache, pre-warm all configured vaults
 #                               (default: 1; set to 0 to load only the requested vault)
 
@@ -33,6 +35,8 @@ CACHE_DIR="${OP_TOOLKIT_CACHE_DIR:-/tmp/.op-toolkit-$(id -u)}"
 ALIAS_FILE="${OP_TOOLKIT_ALIAS_FILE:-$HOME/.config/op-toolkit/aliases.env}"
 DEBOUNCE="${OP_TOOLKIT_REFRESH_DEBOUNCE:-30}"
 LOADER="$(dirname "$0")/op-bulk-load.sh"
+# shellcheck source=op-lib.sh
+. "$(dirname "$0")/op-lib.sh"
 
 command -v jq >/dev/null || { echo "jq not found in PATH" >&2; exit 1; }
 
@@ -160,9 +164,12 @@ download_file() {
   trap 'exit 130' INT
   trap 'exit 143' TERM
   (set -C; : > "$stage/content") || fail 'cannot create private staging file'
-  if ! op read "op://$ids" --out-file "$stage/content" --file-mode 0600 --force >/dev/null 2>&1; then
-    fail 'attachment read failed'
-  fi
+  op_auth_gate || exit $?
+  rc=0
+  op_run read "op://$ids" --out-file "$stage/content" --file-mode 0600 --force >/dev/null 2>&1 || rc=$?
+  # a deadline was already explained by op_run
+  [ "$rc" -ne 124 ] || exit 124
+  [ "$rc" -eq 0 ] || fail 'attachment read failed'
   [ ! -L "$stage/content" ] && [ -f "$stage/content" ] && [ -s "$stage/content" ] \
     || fail 'attachment empty or not a regular file'
   chmod 600 "$stage/content" || fail 'cannot set private file permissions'

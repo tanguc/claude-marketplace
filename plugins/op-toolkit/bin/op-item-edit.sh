@@ -29,6 +29,8 @@
 set -euo pipefail
 
 LOADER="$(dirname "$0")/op-bulk-load.sh"
+# shellcheck source=op-lib.sh
+. "$(dirname "$0")/op-lib.sh"
 
 usage() {
   cat >&2 <<EOF
@@ -181,8 +183,10 @@ if [ "$DRY_RUN" = true ]; then
 fi
 
 # ---- execute ---- (CMD already starts with: op item edit ITEM --vault VAULT ...)
+op_auth_gate || exit $?
 echo "editing item '$ITEM' in vault '$VAULT'..." >&2
-result=$("${CMD[@]}" --format=json 2>&1) || {
+result=$(op_run "${CMD[@]:1}" --format=json 2>&1) || {
+  [ "$?" -ne 124 ] || exit 124
   echo "error: op item edit failed:" >&2
   echo "$result" >&2
   exit 1

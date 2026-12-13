@@ -8,6 +8,9 @@
 
 set -euo pipefail
 
+# shellcheck source=op-lib.sh
+. "$(dirname "$0")/op-lib.sh"
+
 CONFIG_DIR="${HOME}/.config/op-toolkit"
 CONFIG_FILE="${OP_TOOLKIT_CONFIG:-$CONFIG_DIR/config.env}"
 
@@ -16,7 +19,11 @@ echo ""
 
 # fetch vault list — may trigger biometric prompt
 echo "fetching vault list..." >&2
-if ! vault_json=$(op vault list --format=json 2>&1); then
+op_auth_gate || exit $?
+rc=0
+vault_json=$(op_run vault list --format=json 2>&1) || rc=$?
+[ "$rc" -ne 124 ] || exit 124
+if [ "$rc" -ne 0 ]; then
   echo "error: op vault list failed:" >&2
   echo "$vault_json" >&2
   exit 1

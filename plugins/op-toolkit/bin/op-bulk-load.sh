@@ -18,6 +18,9 @@
 
 set -euo pipefail
 
+# shellcheck source=op-lib.sh
+. "$(dirname "$0")/op-lib.sh"
+
 CONFIG_FILE="${OP_TOOLKIT_CONFIG:-$HOME/.config/op-toolkit/config.env}"
 CACHE_DIR="${OP_TOOLKIT_CACHE_DIR:-/tmp/.op-toolkit-$(id -u)}"
 
@@ -47,16 +50,25 @@ fi
 command -v op >/dev/null || { echo "op CLI not found in PATH" >&2; exit 1; }
 command -v jq >/dev/null || { echo "jq not found in PATH" >&2; exit 1; }
 
+op_auth_gate || exit $?
+
 for vault in "${VAULTS[@]}"; do
   safe=$(printf '%s' "$vault" | tr -c '[:alnum:]._-' '_')
   target="$CACHE_DIR/$safe.json"
   tmp=$(mktemp "$CACHE_DIR/.${safe}.XXXXXX")
   chmod 600 "$tmp"
 
-  if op item list --vault "$vault" --format=json 2>/dev/null \
-     | op item get - --format=json 2>/dev/null \
-     | jq -s '.' > "$tmp" \
-     && [ -s "$tmp" ]; then
+  st=(0)
+  op_run item list --vault "$vault" --format=json 2>/dev/null \
+     | op_run item get - --format=json 2>/dev/null \
+     | jq -s '.' > "$tmp" || st=("${PIPESTATUS[@]}")
+  failed=0
+  for code in "${st[@]}"; do
+    [ "$code" -eq 0 ] || failed=1
+    # op_run already said why
+    [ "$code" -ne 124 ] || { rm -f "$tmp"; exit 124; }
+  done
+  if [ "$failed" -eq 0 ] && [ -s "$tmp" ]; then
     mv "$tmp" "$target"
     chmod 600 "$target"
     count=$(jq 'length' "$target")

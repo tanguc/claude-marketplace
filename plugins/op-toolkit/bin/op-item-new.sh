@@ -16,6 +16,8 @@
 set -euo pipefail
 
 LOADER="$(dirname "$0")/op-bulk-load.sh"
+# shellcheck source=op-lib.sh
+. "$(dirname "$0")/op-lib.sh"
 VALID_CATEGORIES="login server api-credential secure-note password database"
 # categories that require at least one credential field
 CRED_REQUIRED_CATEGORIES="login server api-credential database"
@@ -288,8 +290,10 @@ if [ "$DRY_RUN" = true ]; then
 fi
 
 # ---- execute ----
+op_auth_gate || exit $?
 echo "creating item '$TITLE' in vault '$VAULT'..." >&2
-result=$("${CMD[@]}" --format=json 2>&1) || {
+result=$(op_run "${CMD[@]:1}" --format=json 2>&1) || {
+  [ "$?" -ne 124 ] || exit 124
   echo "error: op item create failed:" >&2
   echo "$result" >&2
   exit 1

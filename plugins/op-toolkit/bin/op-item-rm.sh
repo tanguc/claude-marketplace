@@ -11,6 +11,8 @@
 set -euo pipefail
 
 LOADER="$(dirname "$0")/op-bulk-load.sh"
+# shellcheck source=op-lib.sh
+. "$(dirname "$0")/op-lib.sh"
 
 usage() {
   cat >&2 <<EOF
@@ -56,8 +58,12 @@ if [ "$DRY_RUN" = true ]; then
 fi
 
 mode=$([ "$HARD" = true ] && echo "permanently deleting" || echo "archiving")
+op_auth_gate || exit $?
 echo "$mode item '$ITEM' in vault '$VAULT'..." >&2
-"${CMD[@]}" 2>&1 || { echo "error: op item delete failed" >&2; exit 1; }
+rc=0
+op_run "${CMD[@]:1}" 2>&1 || rc=$?
+[ "$rc" -ne 124 ] || exit 124
+[ "$rc" -eq 0 ] || { echo "error: op item delete failed" >&2; exit 1; }
 
 echo "refreshing vault cache for '$VAULT'..." >&2
 "$LOADER" "$VAULT" >&2

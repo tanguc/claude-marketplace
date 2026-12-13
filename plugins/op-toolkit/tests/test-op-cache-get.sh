@@ -26,6 +26,7 @@ cat > "$ROOT/bin/op" <<'OP'
 #!/bin/bash
 set -euo pipefail
 printf '%s\n' "$*" >> "$OP_LOG"
+[ "$1" = account ] && exit 0
 if [ "$1" = item ]; then
   case "$2" in
     list) printf '[]\n' ;;
@@ -111,7 +112,7 @@ cmp "$ROOT/expected.bin" "$ROOT/out/result.bin" || fail 'attachment bytes change
 mode=$(stat -f '%Lp' "$ROOT/out/result.bin" 2>/dev/null) \
   || mode=$(stat -c '%a' "$ROOT/out/result.bin")
 [ "$mode" = 600 ] || fail 'attachment permissions are not 600'
-[ "$(wc -l < "$OP_LOG" | tr -d ' ')" = 1 ] || fail 'attachment used more than one native read'
+[ "$(grep -c '^read ' "$OP_LOG")" = 1 ] || fail 'attachment used more than one native read'
 pass 'binary attachment uses stable IDs, private permissions and no stdout'
 
 reset
