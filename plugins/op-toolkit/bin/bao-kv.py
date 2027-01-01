@@ -22,7 +22,8 @@ Usage:
     --replace      write EXACTLY the given fields (drop every field not listed) instead of merging
 
 Config (env vars, generic defaults -- nothing infra-specific hardcoded):
-    BAO_ADDR          KV base URL, required (e.g. https://vault.example.com)     [also VAULT_ADDR]
+    BAO_ADDR          KV base URL (e.g. https://vault.example.com)               [also VAULT_ADDR]
+                      (default: the BAO_ADDR= line of ~/.config/op-toolkit/bao.env)
     OP_APPROLE_FILE   age-encrypted AppRole creds json     (default ~/.config/openbao/approle.age)
     OP_AGE_IDENTITY   age private key                      (default ~/.config/sops/age/keys.txt)
     OP_APPROLE_ROLE   which role in the approle file        (default ansible-controller)
@@ -32,13 +33,28 @@ Config (env vars, generic defaults -- nothing infra-specific hardcoded):
 The approle file is a JSON object: { "<role>": {"role_id": "...", "secret_id": "..."}, ... }.
 Every write VERIFIES by read-back before reporting success -- a write that does not read back the
 intended state exits non-zero.
+
+A put or rm also updates that one secret in the local cache op-cache-get.sh reads, when the cache
+mirrors this server and mount. If that doesn't work, a note on stderr says to refresh it.
 """
 import json
 import os
 import subprocess
 import sys
+import tempfile
+import time
 
-ADDR = (os.environ.get("BAO_ADDR") or os.environ.get("VAULT_ADDR") or "").rstrip("/")
+
+def configured_addr():
+    try:
+        with open(os.path.expanduser("~/.config/op-toolkit/bao.env")) as fh:
+            lines = [x.strip()[9:] for x in fh if x.startswith("BAO_ADDR=")]
+    except OSError:
+        return ""
+    return lines[-1] if lines else ""
+
+
+ADDR = (os.environ.get("BAO_ADDR") or os.environ.get("VAULT_ADDR") or configured_addr()).rstrip("/")
 APPROLE = os.path.expanduser(os.environ.get("OP_APPROLE_FILE", "~/.config/openbao/approle.age"))
 AGEKEY = os.path.expanduser(os.environ.get("OP_AGE_IDENTITY", "~/.config/sops/age/keys.txt"))
 ROLE = os.environ.get("OP_APPROLE_ROLE", "ansible-controller")
@@ -97,6 +113,53 @@ def read_data(token, path):
     return (r.get("data") or {}).get("data")
 
 
+def update_cache(path, data):
+    """Set one secret in the local cache, or drop it when data is None."""
+    cache_dir = os.environ.get("BAO_CACHE_DIR") or f"/tmp/.openbao-{os.getuid()}"
+    cache, lock = f"{cache_dir}/secrets.age", f"{cache_dir}/.refresh.lock"
+    identity = os.path.expanduser(os.environ.get("BAO_AGE_IDENTITY") or AGEKEY)
+    tmp = None
+    try:
+        if not os.path.exists(cache):
+            return
+        with open(f"{cache_dir}/source") as fh:
+            if fh.read().strip() != f"{ADDR} {MOUNT}":
+                return
+        # wait for a running refresh: it may have read the old value
+        for _ in range(60):
+            try:
+                os.mkdir(lock)
+                break
+            except FileExistsError:
+                time.sleep(0.5)
+        else:
+            raise TimeoutError("a refresh is still running")
+        try:
+            def run(*cmd, **kw):
+                return subprocess.run(cmd, capture_output=True, text=True, check=True, **kw).stdout
+            stamp = os.stat(cache)
+            secrets = json.loads(run("age", "-d", "-i", identity, cache))
+            key = f"{MOUNT}/{path.strip('/')}"
+            if data is None:
+                secrets.pop(key, None)
+            else:
+                secrets[key] = data
+            fd, tmp = tempfile.mkstemp(prefix=".secrets.", dir=cache_dir)
+            os.close(fd)
+            run("age", "-r", run("age-keygen", "-y", identity).strip(), "-o", tmp, input=json.dumps(secrets))
+            # the other secrets are as old as before
+            os.utime(tmp, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            os.replace(tmp, cache)
+            tmp = None
+        finally:
+            os.rmdir(lock)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        print(f"bao-kv: local cache not updated ({type(exc).__name__}), run bao-cache-refresh.sh", file=sys.stderr)
+    finally:
+        if tmp:
+            os.unlink(tmp)
+
+
 def cmd_list(token, prefix="", recurse=False, indent=0):
     prefix = prefix.strip("/")
     listing = curl("LIST", f"{MOUNT}/metadata/{prefix}" + ("/" if prefix else ""), token)
@@ -153,6 +216,7 @@ def cmd_put(token, path, pairs, replace=False):
     if bad or (replace and set(back) != set(merged)):
         die(f"read-back MISMATCH after write ({path}); left as the store returned it. diff keys="
             f"{sorted(set(bad) | (set(back) ^ set(merged)))}", 3)
+    update_cache(path, back)
     verb = "replaced" if replace else "merged"
     print(f"OK {verb} {path}: {len(new)} field(s) written, {len(back)} total, read-back verified")
 
@@ -164,9 +228,11 @@ def cmd_rm(token, path, destroy_all=False):
         curl("DELETE", f"{MOUNT}/metadata/{path}", token)
         if read_data(token, path) is not None:
             die(f"destroy did not remove {path}", 3)
+        update_cache(path, None)
         print(f"OK destroyed {path} (all {len(versions)} version(s) + metadata, permanent)")
     else:
         curl("DELETE", f"{MOUNT}/data/{path}", token)
+        update_cache(path, read_data(token, path))
         print(f"OK soft-deleted latest version of {path} (recover with `bao kv undelete`)")
 
 

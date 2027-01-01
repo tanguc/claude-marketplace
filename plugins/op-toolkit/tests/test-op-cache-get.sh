@@ -298,6 +298,29 @@ cmp "$ROOT/expected.bin" "$ROOT/out/result.bin" || fail 'concurrent output corru
 check_quiet
 pass 'concurrent downloads produce exactly one success'
 
+# no terminal here: nobody could approve a prompt, so nothing may call op
+reset
+rm "$ROOT/cache/Synthetic.json"
+if "$BASH" "$BIN/op-cache-get.sh" 'op://Synthetic/Test Item/password' \
+  > "$ROOT/stdout" 2> "$ROOT/stderr" < /dev/null; then fail 'cold cache without a terminal passed'; fi
+grep -q 'op-bulk-load.sh' "$ROOT/stderr" || fail 'no hint on how to load the vault'
+reset
+if "$BASH" "$BIN/op-cache-get.sh" 'op://Synthetic/Test Itme/password' \
+  > "$ROOT/stdout" 2> "$ROOT/stderr" < /dev/null; then fail 'miss without a terminal passed'; fi
+grep -q 'similar names: Test Item' "$ROOT/stderr" || fail 'no similar name offered'
+[ "$("$BASH" "$BIN/op-cache-get.sh" --refresh 'op://Synthetic/Test Item/password' 2>/dev/null < /dev/null)" \
+  = synthetic-field ] || fail 'forced refresh did not fall back to the cache'
+[ ! -s "$OP_LOG" ] || fail 'op called without a terminal'
+pass 'without a terminal the reader never prompts'
+
+reset
+jq '.[0].sections = [{id:"s1",label:"API"}] | .[0].fields += [{label:"key",value:"in-section",section:{id:"s1"}}]' \
+  "$ROOT/cache/Synthetic.json" > "$ROOT/changed.json"
+mv "$ROOT/changed.json" "$ROOT/cache/Synthetic.json"
+[ "$("$BASH" "$BIN/op-cache-get.sh" 'op://Synthetic/Test Item/API.key')" = in-section ] || fail 'section lookup failed'
+pass 'section.field is found'
+
+export OP_SERVICE_ACCOUNT_TOKEN=synthetic
 reset
 "$BASH" "$BIN/op-cache-get.sh" --refresh 'op://Synthetic/Test Item/password' \
   > "$ROOT/stdout" 2> "$ROOT/stderr" || fail 'force refresh failed'

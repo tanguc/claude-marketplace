@@ -21,7 +21,8 @@ op_audit_finish() {
   [ "${OP_AUDIT_ACTIVE:-0}" = 1 ] || return 0
   local mode=$OP_AUDIT_MODE
   [ "${DRY_RUN:-false}" != true ] || mode=dry-run
-  python3 -I "$OP_AUDIT_DIR/op_audit.py" emit "$OP_AUDIT_ACTION" "$OP_AUDIT_BACKEND" \
+  # the reference goes in on stdin and is logged as a keyed hash only
+  printf '%s' "${OP_AUDIT_REF:-}" | python3 -I "$OP_AUDIT_DIR/op_audit.py" emit "$OP_AUDIT_ACTION" "$OP_AUDIT_BACKEND" \
     "$1" "$OP_AUDIT_CACHE" "$((SECONDS - OP_AUDIT_START))" "$mode" \
-    </dev/null >/dev/null 2>&1 9>&- || true
+    >/dev/null 2>&1 9>&- || true
 }

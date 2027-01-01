@@ -1,13 +1,13 @@
 ---
 name: op-toolkit
-description: "Bulk-cache 1Password vaults so Claude never triggers per-secret biometric prompts. Read secrets via op:// references, create items from YAML templates. Use whenever a shell command needs an op secret OR when creating a new 1Password item."
+description: "Read secrets from 1Password (op://) and OpenBao or Vault (bao://) through a local cache, without a biometric prompt per secret. Create, edit and delete 1Password items, write OpenBao secrets. Use whenever a shell command needs a secret OR when creating or changing one."
 allowed-tools:
   - Bash
 ---
 
 # op-toolkit
 
-Bulk-fetch 1Password vault(s) once per session, cache to `/tmp`, then read fields via `jq` without triggering `op` again. Also creates new items from YAML templates.
+Reads secrets from a local cache: 1Password vaults (`op://`, one prompt per vault) and an OpenBao or Vault KV v2 mount (`bao://`, no prompt at all). Also creates, edits and deletes items.
 
 ## The rule
 
@@ -29,7 +29,7 @@ op-item-edit.sh changes.yaml
 op-toolkit-init.sh
 ```
 
-Picks which vaults to cache and writes config. Run once per machine. After init, `op-bulk-load.sh` runs automatically on first `op-cache-get.sh` call.
+Picks which vaults to cache and writes config. Run once per machine. At a terminal the first `op-cache-get.sh` call then loads the vaults. An agent has no terminal: run `op-bulk-load.sh` once.
 
 ## Reading secrets
 
@@ -38,9 +38,26 @@ PASS=$(op-cache-get.sh 'op://Vault/Item Title/field label')
 TOKEN=$(op-cache-get.sh --alias CF_TOKEN)
 ```
 
-Reference format: `op://<vault>/<item title>/<field label>` — same as 1Password's native `op read` URI scheme.
+### OpenBao / Vault (`bao://`)
 
-Auto-refresh-on-miss is on by default. When a key is not found and the cache is older than `OP_TOOLKIT_REFRESH_DEBOUNCE` seconds (default 30), the vault is re-fetched and the lookup retried. No manual refresh needed in normal use.
+```bash
+PASS=$(op-cache-get.sh 'bao://secret/myapp/db/password')   # bao://<mount>/<path>/<field>
+bao-cache-refresh.sh                                       # copy the whole mount into the local cache
+```
+
+Never prompts, so it is the one to use from sub-agents, timers and scripts. The cache is age-encrypted and good for an hour (`BAO_CACHE_TTL`). Stale or missing: run `bao-cache-refresh.sh` and retry. On a miss the error lists similar names: fix the name before you refresh.
+
+Write with `bao-kv.py put <path> field=@file` or `field=-` (stdin), never a literal secret in the arguments. `put` and `rm` update the local cache themselves, no refresh needed. After a secret was changed any other way, refresh.
+
+The server comes from `BAO_ADDR` or from a `BAO_ADDR=https://...` line in `~/.config/op-toolkit/bao.env`.
+
+### 1Password (`op://`)
+
+Reference format: `op://<vault>/<item title>/<field label>` — same as 1Password's native `op read` URI scheme. `section.field` works as the last part.
+
+**Without a terminal (every agent's Bash) the reader never prompts.** It reads what is cached and fails at once on the rest, naming the command to run: `op-bulk-load.sh "<vault>"`. That one asks the owner for approval, so run it from the main session, never from a sub-agent.
+
+At a terminal, or with `OP_SERVICE_ACCOUNT_TOKEN` set, auto-refresh-on-miss is on by default. When a key is not found and the cache is older than `OP_TOOLKIT_REFRESH_DEBOUNCE` seconds (default 30), the vault is re-fetched and the lookup retried. No manual refresh needed in normal use.
 
 Disable: `--no-refresh`. Override debounce: `OP_TOOLKIT_REFRESH_DEBOUNCE=60`.
 
@@ -144,7 +161,9 @@ op-item-rm.sh "Item Title" --vault Private --dry-run
 |--------|---------|
 | `op-toolkit-init.sh` | one-time setup: pick vaults, write config |
 | `op-bulk-load.sh [vault...]` | pre-warm cache (one biometric prompt per vault) |
-| `op-cache-get.sh <ref>` | read field from cache, auto-refresh on miss |
+| `op-cache-get.sh <ref>` | read an `op://` or `bao://` field from cache |
+| `bao-cache-refresh.sh` | renew the OpenBao cache |
+| `bao-kv.py <list\|tree\|get\|put\|rm>` | read and write OpenBao secrets |
 | `op-cache-get.sh --file-output OUTPUT <ref>` | download attachment to a new private file using warmed metadata |
 | `op-cache-clear.sh [vault...]` | clear all or specific vault caches |
 | `op-item-new.sh <template.yaml>` | create new item (fields + attachments) |
@@ -153,7 +172,7 @@ op-item-rm.sh "Item Title" --vault Private --dry-run
 
 ## Aliases
 
-`~/.config/op-toolkit/aliases.env` — `NAME=op://...` lines. Use with `--alias NAME`.
+`~/.config/op-toolkit/aliases.env` — `NAME=op://...` or `NAME=bao://...` lines. Use with `--alias NAME`.
 
 ## Cache
 
@@ -180,7 +199,8 @@ If the 1Password prompt is not approved within `OP_TOOLKIT_AUTH_TIMEOUT` seconds
 
 - `op` 2.x signed in
 - `jq`
-- `yq` (for `op-item-new.sh` only)
+- `yq` (for `op-item-new.sh` and `op-item-edit.sh`)
+- `age` and `curl` (for `bao://`)
 - Bash 3.2+ (scripts are compatible with the default macOS bash)
 - `perl` (ships with macOS; runs the deadline wrapper)
 - Native `link` (macOS or GNU coreutils, for `--file-output` only)

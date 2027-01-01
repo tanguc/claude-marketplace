@@ -24,7 +24,7 @@ class AuditTest(unittest.TestCase):
                     "OP_TOOLKIT_CACHE_DIR": home, "OP_APPROLE_FILE": f"{home}/missing.age",
                     "BAO_ADDR": "https://example.invalid"}
 
-    def run_audit(self, *args, data=None):
+    def run_audit(self, *args, data=""):
         return subprocess.run([sys.executable, "-I", str(BIN / "op_audit.py"), *args],
                               env=self.env, input=data, capture_output=True, text=True, check=True)
 

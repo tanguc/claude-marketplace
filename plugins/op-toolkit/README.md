@@ -1,6 +1,6 @@
 # op-toolkit
 
-Full 1Password CLI toolkit for Claude Code: bulk-cache vaults so biometric prompts hit once per session, read secrets via `op://` references, and create/edit/delete items (fields and file attachments) from YAML templates.
+Secrets for Claude Code. Reads `op://` (1Password) and `bao://` (OpenBao or Vault KV v2) references from a local cache, so biometric prompts hit once per session or never, and creates, edits and deletes 1Password items (fields and file attachments) from YAML templates.
 
 ## Why
 
@@ -25,7 +25,7 @@ Drop `--fields` or it will abort on any item missing that field.
 /plugin install op-toolkit@tanguc
 ```
 
-Requires: `op` 2.x, `jq`, `yq` (for `op-item-new.sh` / `op-item-edit.sh`).
+Requires: `op` 2.x, `jq`, `yq` (for `op-item-new.sh` / `op-item-edit.sh`), `age` and `curl` (for `bao://`).
 
 ## Quickstart
 
@@ -49,7 +49,8 @@ op-item-new.sh templates/login.yaml
 |--------|---------|
 | `op-toolkit-init.sh` | One-time setup: pick vaults to cache, write config |
 | `op-bulk-load.sh [vault...]` | Fetch full vault(s) into cache. One biometric prompt per vault. |
-| `op-cache-get.sh <ref>` | Read a field from cache. Auto-refreshes on miss. |
+| `op-cache-get.sh <ref>` | Read an `op://` or `bao://` field from cache. |
+| `bao-cache-refresh.sh [--if-older-than S]` | Copy an OpenBao/Vault mount into the encrypted local cache. |
 | `op-cache-get.sh --file-output OUTPUT <ref>` | Download an attachment to a new private file using warmed metadata. |
 | `op-cache-clear.sh [vault...]` | Clear the cache (all or specific vaults). |
 | `op-item-new.sh <template.yaml>` | Create a new item from a YAML template (fields + attachments). |
@@ -93,6 +94,23 @@ Auth is an AppRole read from an age-encrypted file (headless, no biometric): `OP
 `OP_APPROLE_ROLE` (default `ansible-controller`), `BAO_MOUNT` (default `secret`),
 `BAO_SKIP_VERIFY=1` for a self-signed KV endpoint.
 
+## Reading `bao://` references
+
+```bash
+echo 'BAO_ADDR=https://vault.example.com' > ~/.config/op-toolkit/bao.env   # or export BAO_ADDR
+bao-cache-refresh.sh
+op-cache-get.sh 'bao://secret/myapp/db/password'    # bao://<mount>/<path>/<field>
+```
+
+`bao-cache-refresh.sh` logs in with an AppRole (role `automation` of `BAO_APPROLE_FILE`, default
+`~/.config/openbao/approle.age`), reads every secret of the mount over one connection and writes
+`/tmp/.openbao-$(id -u)/secrets.age`, encrypted to your age key. A run that fails partway keeps the
+previous cache. Lookups refuse a cache older than `BAO_CACHE_TTL` seconds (default 3600), so run it
+from a timer: with `--if-older-than 2700` it does nothing while the cache is younger than that.
+
+A miss lists the fields of that secret or similar secret names, never values. `bao-kv.py put` and
+`rm` update the secret in the cache too, when the cache came from the same server and mount.
+
 ## bao-kv — generic KV-v2 CRUD
 
 `bao-kv.py` is a headless, sub-agent-safe stand-in for the `bao`/`vault` CLI for everyday KV ops. It
@@ -132,7 +150,7 @@ The tests use synthetic values, mocked subprocess calls and a temporary loopback
 
 The audit is off by default. To enable it for this account, create an empty `~/.config/op-toolkit/audit.enabled` file. Set `OP_TOOLKIT_AUDIT=0` to disable it for a command or `OP_TOOLKIT_AUDIT=1` to enable it for one command without the file.
 
-Instrumented helpers append one event per invocation to a private daily file in `~/.local/state/op-toolkit/`. Events contain operation and backend labels, helper source and version when known, outcome, duration, and cache status where available. No arguments, references, values, stdout, or stderr are written to the audit. An unavailable log does not stop a helper. Old event files are not pruned automatically.
+Instrumented helpers append one event per invocation to a private daily file in `~/.local/state/op-toolkit/`. Events contain operation and backend labels, helper source and version when known, outcome, duration, and cache status where available. No arguments, references, values, stdout, or stderr are written to the audit. Lookups carry a scrambled ID of the reference (an HMAC with a random key kept in the same directory), so the report can show that the same secret fails again and again. `op_audit.py ref '<reference>'` prints the ID of a reference you suspect. An unavailable log does not stop a helper. Old event files are not pruned automatically.
 
 From the plugin directory:
 
@@ -188,6 +206,13 @@ Downloaded files are not part of the cache. `op-cache-clear.sh` does not remove 
 remove them yourself when no longer needed. These checks protect against other local
 users, not root or a process running as the same user, which can already read `0600` files.
 
+## Without a terminal
+
+Loading a vault can pop a 1Password prompt. When neither stdin nor stderr is a terminal and
+`OP_SERVICE_ACCOUNT_TOKEN` is not set (agents, cron, CI), `op-cache-get.sh` doesn't try: it reads what
+is cached and fails at once on the rest. `op-bulk-load.sh` always tries, within the time limits below.
+`OP_TOOLKIT_NONINTERACTIVE=1` forces this at a terminal too.
+
 ## Auto-refresh on miss
 
 When `op-cache-get.sh` does not find a key in the cache, it checks the cache file's age. If older than `OP_TOOLKIT_REFRESH_DEBOUNCE` seconds (default: 30), it auto-refreshes the vault and retries the lookup.
@@ -198,7 +223,7 @@ Disable: pass `--no-refresh`. Override the debounce: `OP_TOOLKIT_REFRESH_DEBOUNC
 
 ## Aliases (optional)
 
-Create `~/.config/op-toolkit/aliases.env` with `NAME=op://...` entries:
+Create `~/.config/op-toolkit/aliases.env` with `NAME=op://...` or `NAME=bao://...` entries:
 
 ```
 PVE_PASS=op://Infrastructure/Proxmox VE - Main/password
@@ -328,6 +353,7 @@ python3 -m unittest discover -s plugins/op-toolkit/tests
 The tests use an isolated home/cache and a fake `op` on `PATH`. No real vault, network or
 1Password session is used. They cover field-read compatibility, binary downloads,
 permissions, ambiguous metadata, unsafe paths, failed reads, cleanup and destination races.
+`test_bao_cache.py` runs the OpenBao scripts against a local fake server with a throwaway age key.
 `test-op-timeout.sh` covers the deadlines: hung auth check, hung operation, stdin and exit code
 passthrough, and that hung child processes are gone afterwards.
 

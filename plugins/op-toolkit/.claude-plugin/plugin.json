@@ -1,7 +1,7 @@
 {
   "name": "op-toolkit",
-  "description": "Full 1Password CLI toolkit for Claude Code: bulk-cache vaults so biometric prompts hit once per session, create items from YAML templates, look up secrets via op:// references with auto-refresh-on-miss.",
-  "version": "2.4.1",
+  "description": "Secrets for Claude Code from 1Password and OpenBao/Vault: op:// and bao:// lookups from a local cache, so prompts hit once per session or never, plus creating, editing and deleting items.",
+  "version": "2.5.0",
   "author": {
     "name": "Sergen Tanguc",
     "url": "https://sergentanguc.com"

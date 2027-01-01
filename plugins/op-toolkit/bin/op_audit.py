@@ -2,7 +2,9 @@
 import argparse
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+import fcntl
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
@@ -23,6 +25,7 @@ OUTCOMES = {"ok", "error", "timeout", "dry-run", "skipped", "shell-ok", "shell-e
 CACHES = {"-", "hit", "miss", "stale", "refresh"}
 SOURCES = {"standalone", "plugin", "source", "other", "harness"}
 ID = re.compile(r"[0-9a-f]{16}")
+REF_ID = re.compile(r"[0-9a-f]{12}")
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
 DIRECT_OP = re.compile(
     r"(?:^[ \t]*|[;|&(`][ \t]*|\b(?:then|do)[ \t]+)"
@@ -53,15 +56,15 @@ def private(fd, kind):
         raise PermissionError("audit file has multiple links")
 
 
-def open_day(day, writing=False):
+def open_private(name, writing=False):
     directory = state_dir()
     if writing:
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     parent = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         private(parent, stat.S_ISDIR)
-        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT if writing else os.O_RDONLY
-        fd = os.open(day.isoformat() + ".jsonl", flags | os.O_NOFOLLOW | os.O_NONBLOCK,
+        flags = os.O_RDWR | os.O_APPEND | os.O_CREAT if writing else os.O_RDONLY
+        fd = os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK,
                      0o600, dir_fd=parent)
         try:
             private(fd, stat.S_ISREG)
@@ -73,7 +76,25 @@ def open_day(day, writing=False):
         os.close(parent)
 
 
-def record(source, backend, action, outcome, cache="-", elapsed_s=None, session=None, actor=None, version=None):
+def open_day(day, writing=False):
+    return open_private(day.isoformat() + ".jsonl", writing)
+
+
+def ref_id(ref):
+    # names are guessable, so a plain hash would give them away. the key never leaves this machine
+    fd = open_private("ref.key", writing=True)
+    with os.fdopen(fd, "r+b", buffering=0) as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        key = f.read()
+        if len(key) != 32:
+            f.truncate(0)
+            key = os.urandom(32)
+            f.write(key)
+    return hmac.new(key, ref.encode(), hashlib.sha256).hexdigest()[:12]
+
+
+def record(source, backend, action, outcome, cache="-", elapsed_s=None, session=None, actor=None, version=None,
+           ref=None):
     if (source not in SOURCES or backend not in BACKENDS or action not in ACTIONS
             or outcome not in OUTCOMES or cache not in CACHES):
         return
@@ -88,6 +109,8 @@ def record(source, backend, action, outcome, cache="-", elapsed_s=None, session=
         event["elapsed_s"] = elapsed_s
     if version is not None:
         event["version"] = version
+    if ref:
+        event["ref"] = ref_id(ref)
     fd = open_day(now.date(), writing=True)
     try:
         os.write(fd, (json.dumps(event, separators=(",", ":")) + "\n").encode())
@@ -111,7 +134,7 @@ def install():
     return source, None
 
 
-def helper(action, backend, exit_code, cache, elapsed_s, mode="live"):
+def helper(action, backend, exit_code, cache, elapsed_s, mode="live", ref=None):
     if not enabled():
         return
     if exit_code == 124:
@@ -122,7 +145,7 @@ def helper(action, backend, exit_code, cache, elapsed_s, mode="live"):
         outcome = mode if mode in {"dry-run", "skipped"} else "ok"
     source, version = install()
     record(source, backend, action, outcome, cache, max(0, round(elapsed_s, 3)),
-           session=os.environ.get("OP_TOOLKIT_AUDIT_SESSION"), version=version)
+           session=os.environ.get("OP_TOOLKIT_AUDIT_SESSION"), version=version, ref=ref)
 
 
 def session_id(event):
@@ -162,6 +185,7 @@ def hook(event):
 
 def report(days, by_session):
     counts = Counter()
+    failed = {}
     sessions = set()
     days_with_data = 0
     today = datetime.now(timezone.utc).date()
@@ -184,6 +208,9 @@ def report(days, by_session):
                         session = "unattributed"
                     else:
                         sessions.add(session)
+                    ref = event.get("ref")
+                    if event["outcome"] == "error" and isinstance(ref, str) and REF_ID.fullmatch(ref):
+                        failed.setdefault(ref, []).append((str(event.get("at"))[:19], event["cache"], session))
                     actor = event.get("actor")
                     group = group + (actor if actor in ("main", "subagent") else "unknown",)
                     if by_session:
@@ -196,12 +223,21 @@ def report(days, by_session):
         print(("session\t" if by_session else "") + "source\tbackend\taction\toutcome\tcache\tactor\tcount")
     for group, count in sorted(counts.items()):
         print("\t".join((*group, str(count))))
+    if failed:
+        print("\nFailed lookups by secret (scrambled name)\nref\tcache\tcount\tsessions\tlast\tlast session")
+    for ref, hits in sorted(failed.items(), key=lambda x: -len(x[1])):
+        last = max(hits)
+        print("\t".join((ref, "/".join(sorted({h[1] for h in hits})), str(len(hits)),
+                         str(len({h[2] for h in hits})), last[0], last[2])))
 
 
 def main():
     if sys.argv[1:2] == ["emit"]:
         action, backend, code, cache, elapsed, mode = sys.argv[2:]
-        helper(action, backend, int(code), cache, float(elapsed), mode)
+        helper(action, backend, int(code), cache, float(elapsed), mode, sys.stdin.read(4096))
+        return
+    if sys.argv[1:2] == ["ref"] and len(sys.argv) == 3:
+        print(ref_id(sys.argv[2]))
         return
     if sys.argv[1:] == ["hook"]:
         hook(json.load(sys.stdin))
