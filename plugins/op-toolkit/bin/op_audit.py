@@ -13,7 +13,7 @@ import sys
 
 BACKENDS = {"1password", "openbao", "unknown"}
 ACTIONS = {
-    "lookup", "alias-lookup", "attachment", "refresh", "clear", "create", "edit", "delete",
+    "lookup", "alias-lookup", "attachment", "refresh", "scheduled-refresh", "clear", "create", "edit", "delete",
     "get", "list", "tree", "put", "rm", "session", "op-read", "op-run",
     "op-inject", "op-item-get", "op-item-list", "op-item-create", "op-item-edit",
     "op-item-delete", "op-document-get", "op-document-create",
