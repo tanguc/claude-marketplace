@@ -12,7 +12,7 @@
       "name": "op-toolkit",
       "source": "./plugins/op-toolkit",
       "description": "Secrets for Claude Code from 1Password and OpenBao/Vault: op:// and bao:// lookups from a local cache, so prompts hit once per session or never, plus creating, editing and deleting items.",
-      "version": "2.5.0",
+      "version": "2.5.1",
       "author": {
         "name": "Sergen Tanguc"
       },

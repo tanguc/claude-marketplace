@@ -47,6 +47,8 @@ bao-cache-refresh.sh                                       # copy the whole moun
 
 Never prompts, so it is the one to use from sub-agents, timers and scripts. The cache is age-encrypted and good for an hour (`BAO_CACHE_TTL`). Stale or missing: run `bao-cache-refresh.sh` and retry. On a miss the error lists similar names: fix the name before you refresh.
 
+Never run `bao-kv.py get <path>` without a field where the output is logged or read by a model: it prints every value of the secret.
+
 Write with `bao-kv.py put <path> field=@file` or `field=-` (stdin), never a literal secret in the arguments. `put` and `rm` update the local cache themselves, no refresh needed. After a secret was changed any other way, refresh.
 
 The server comes from `BAO_ADDR` or from a `BAO_ADDR=https://...` line in `~/.config/op-toolkit/bao.env`.
