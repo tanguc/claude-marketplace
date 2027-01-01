@@ -93,3 +93,12 @@ _op_call() {
 op_run()          { _op_call 0 OP_TOOLKIT_OP_TIMEOUT 25 "$@"; }
 op_run_stdin()    { _op_call 1 OP_TOOLKIT_OP_TIMEOUT 25 "$@"; }
 op_run_transfer() { _op_call 0 OP_TOOLKIT_TRANSFER_TIMEOUT 120 "$@"; }
+
+if [ -r "$OP_LIB_DIR/op-audit.sh" ]; then
+  case "${0##*/}" in
+    op-bulk-load.sh) . "$OP_LIB_DIR/op-audit.sh"; op_audit_start refresh 1password ;;
+    op-item-new.sh)  . "$OP_LIB_DIR/op-audit.sh"; op_audit_start create 1password ;;
+    op-item-edit.sh) . "$OP_LIB_DIR/op-audit.sh"; op_audit_start edit 1password ;;
+    op-item-rm.sh)   . "$OP_LIB_DIR/op-audit.sh"; op_audit_start delete 1password ;;
+  esac
+fi

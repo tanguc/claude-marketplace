@@ -128,6 +128,21 @@ python3 -I -B plugins/op-toolkit/tests/test_bao_curl.py
 
 The tests use synthetic values, mocked subprocess calls and a temporary loopback HTTP server.
 
+## Local usage audit
+
+The audit is off by default. To enable it for this account, create an empty `~/.config/op-toolkit/audit.enabled` file. Set `OP_TOOLKIT_AUDIT=0` to disable it for a command or `OP_TOOLKIT_AUDIT=1` to enable it for one command without the file.
+
+Instrumented helpers append one event per invocation to a private daily file in `~/.local/state/op-toolkit/`. Events contain operation and backend labels, helper source and version when known, outcome, duration, and cache status where available. No arguments, references, values, stdout, or stderr are written to the audit. An unavailable log does not stop a helper. Old event files are not pruned automatically.
+
+From the plugin directory:
+
+```bash
+python3 -I bin/op_audit.py --days 7
+python3 -I bin/op_audit.py --days 7 --by-session
+```
+
+Session attribution and direct `op` observations require local harness hooks. Pass the session start and Bash post-tool events to `python3 -I bin/op_audit.py hook` on stdin. The start hook sets a pseudonymous session ID through the harness environment file. A `shell-ok` event says the Bash call reported success, not that a secret was fetched. Direct CLI detection is based on shell text; it cannot see commands hidden inside a script and may match a quoted example.
+
 ## Reference format
 
 `op://Vault/Item/field` matches 1Password's own `op read` URI scheme.

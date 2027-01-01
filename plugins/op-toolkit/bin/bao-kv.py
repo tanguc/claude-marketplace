@@ -200,4 +200,21 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    import runpy
+    import time
+
+    started = time.monotonic()
+    status = 1
+    try:
+        status = main(sys.argv[1:])
+    except SystemExit as exc:
+        status = exc.code if isinstance(exc.code, int) else 1
+        raise
+    finally:
+        if sys.argv[1:2] and sys.argv[1] in {"get", "list", "tree", "put", "rm"}:
+            try:
+                audit = runpy.run_path(os.path.join(os.path.dirname(__file__), "op_audit.py"))
+                audit["helper"](sys.argv[1], "openbao", status, "-", time.monotonic() - started)
+            except Exception:
+                pass
+    sys.exit(status)

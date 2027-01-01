@@ -6,6 +6,11 @@
 
 set -euo pipefail
 
+if [ -r "$(dirname "$0")/op-audit.sh" ]; then
+  . "$(dirname "$0")/op-audit.sh"
+  op_audit_start clear 1password
+fi
+
 CACHE_DIR="${OP_TOOLKIT_CACHE_DIR:-/tmp/.op-toolkit-$(id -u)}"
 [ -d "$CACHE_DIR" ] || { echo "no cache to clear ($CACHE_DIR)"; exit 0; }
 

@@ -37,6 +37,10 @@ DEBOUNCE="${OP_TOOLKIT_REFRESH_DEBOUNCE:-30}"
 LOADER="$(dirname "$0")/op-bulk-load.sh"
 # shellcheck source=op-lib.sh
 . "$(dirname "$0")/op-lib.sh"
+if [ -r "$OP_LIB_DIR/op-audit.sh" ]; then
+  . "$OP_LIB_DIR/op-audit.sh"
+  op_audit_start lookup 1password
+fi
 
 command -v jq >/dev/null || { echo "jq not found in PATH" >&2; exit 1; }
 
@@ -192,6 +196,7 @@ case "$1" in
     ;;
   --alias)
     [ $# -eq 2 ] || usage
+    OP_AUDIT_ACTION=alias-lookup
     REF=$(resolve_alias "$2") || exit 1
     ;;
   --refresh)
@@ -215,12 +220,15 @@ safe=$(printf '%s' "$VAULT" | tr -c '[:alnum:]._-' '_')
 CACHE_FILE="$CACHE_DIR/$safe.json"
 
 if [ -n "$FILE_OUTPUT" ]; then
-  download_file
+  OP_AUDIT_ACTION=attachment
+  # keep the attachment cleanup trap separate from the audit trap
+  ( download_file )
   exit $?
 fi
 
 # bootstrap if missing, or force refresh
 if [ "$REFRESH_MODE" = "force" ] || [ ! -f "$CACHE_FILE" ]; then
+  OP_AUDIT_CACHE=refresh
   # cold cache (no vault files at all) and not a force-refresh? pre-warm all
   # configured vaults so subsequent cross-vault reads don't trigger more prompts.
   # opt out with OP_TOOLKIT_PREWARM_ALL=0
@@ -241,6 +249,7 @@ if [ -z "$VALUE" ] && [ "$REFRESH_MODE" = "auto" ]; then
   mtime=$(file_mtime "$CACHE_FILE")
   age=$((now - mtime))
   if [ "$age" -ge "$DEBOUNCE" ]; then
+    OP_AUDIT_CACHE=refresh
     echo "miss for $REF — cache age ${age}s >= debounce ${DEBOUNCE}s, refreshing vault" >&2
     "$LOADER" "$VAULT" >&2
     VALUE=$(lookup)
@@ -250,8 +259,10 @@ if [ -z "$VALUE" ] && [ "$REFRESH_MODE" = "auto" ]; then
 fi
 
 if [ -z "$VALUE" ]; then
+  OP_AUDIT_CACHE=miss
   echo "not found: $REF (cache: $CACHE_FILE)" >&2
   exit 1
 fi
 
+[ "${OP_AUDIT_CACHE:-}" = refresh ] || OP_AUDIT_CACHE=hit
 printf '%s' "$VALUE"
